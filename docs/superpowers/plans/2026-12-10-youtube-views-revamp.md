@@ -393,7 +393,7 @@ git commit -m "feat: add streamlit app shell and prediction tab"
 - Produces: `render_batch_tab(model: ViewsModel) -> None`.
 - Consumes: `BATCH_EXAMPLE_PATH`, `ViewsModel.predict_frame`.
 
-- [ ] **Step 1: Write failing test**
+- [x] **Step 1: Write failing test**
 
 ```python
 def test_batch_example_scores(app):
@@ -404,24 +404,24 @@ def test_batch_example_scores(app):
     assert app.session_state["batch_result_count"] > 0
 ```
 
-- [ ] **Step 2: Run and verify failure**
+- [x] **Step 2: Run and verify failure**
 
 Run: `uv run pytest tests/test_app.py::test_batch_example_scores -v`
 Expected: missing widget / no batch tab.
 
-- [ ] **Step 3: Implement batch scoring**
+- [x] **Step 3: Implement batch scoring**
 
 Segmented control for upload/example; CSV read with `pd.read_csv`; required-column
 validation with clear errors; `model.predict_frame`; metrics row; dataframe with
 NumberColumn/ProgressColumn; download button; expected-columns expander; template
 download.
 
-- [ ] **Step 4: Run test and verify pass**
+- [x] **Step 4: Run test and verify pass**
 
 Run: `uv run pytest tests/test_app.py::test_batch_example_scores -v`
 Expected: pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add yt_views/views/batch.py tests/test_app.py
@@ -441,23 +441,23 @@ git commit -m "feat: add batch scoring tab"
 - Produces: `render_insights_tab(model) -> None`, `render_about_tab(model) -> None`.
 - Consumes: bundle metrics, test predictions, feature importance, channel profiles, data dictionary.
 
-- [ ] **Step 1: Implement insight helpers**
+- [x] **Step 1: Implement insight helpers**
 
 `analytics.py`: `tier_metrics(test_predictions)`, `percentile_rank`, `summary_stats`.
 `ui.py`: Altair charts for gauge, sensitivity, predicted-vs-actual, error-by-tier,
 importance, view distribution, category counts, channel history distribution.
 
-- [ ] **Step 2: Implement Insights tab**
+- [x] **Step 2: Implement Insights tab**
 
 Headline metrics (MAE, MAPE, R², within ±50%); captions explaining the channel-group
 split and log target; charts in bordered cards; dataset overview; limitations caption.
 
-- [ ] **Step 3: Implement About tab**
+- [x] **Step 3: Implement About tab**
 
 Problem, approach, model card, data dictionary table, feature list, category list,
 limitations, author links, stack. No emoji-heavy copy; Material icons only.
 
-- [ ] **Step 4: Add render assertions**
+- [x] **Step 4: Add render assertions**
 
 ```python
 def test_all_tabs_render(app):
@@ -467,12 +467,12 @@ def test_all_tabs_render(app):
     assert any("About" in tab.label for tab in app.tabs)
 ```
 
-- [ ] **Step 5: Run all app tests**
+- [x] **Step 5: Run all app tests**
 
 Run: `uv run pytest tests/test_app.py -v`
 Expected: pass.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```powershell
 git add yt_views/analytics.py yt_views/ui.py yt_views/views tests/test_app.py
@@ -492,7 +492,7 @@ git commit -m "feat: add insights and about tabs"
 
 **Interfaces:** none new.
 
-- [ ] **Step 1: Rewrite README**
+- [x] **Step 1: Rewrite README**
 
 Include: project overview, actual key results from the executed notebook, project
 structure, quick start (`uv sync`, `streamlit run streamlit_app.py`, `uv run pytest`),
@@ -500,27 +500,27 @@ features, model methodology (video dedupe, causal channel history, group split, 
 target), data dictionary, honest limitations, author links. Remove Gradio and Hugging
 Face references.
 
-- [ ] **Step 2: Remove dead code and artifacts**
+- [x] **Step 2: Remove dead code and artifacts**
 
 Delete the old Gradio app, old model artifacts, and the Hugging Face workflow. Confirm
 no imports of `gradio` remain with `rg -n "gradio|huggingface|hf_space"`.
 
-- [ ] **Step 3: Run full tests**
+- [x] **Step 3: Run full tests**
 
 Run: `uv run pytest -v`
 Expected: all pass.
 
-- [ ] **Step 4: Run the app**
+- [x] **Step 4: Run the app**
 
 Run: `uv run streamlit run streamlit_app.py --server.headless true --server.port 8501`
 for a smoke check, then stop it. Confirm the process starts and serves the app.
 
-- [ ] **Step 5: Verify notebook and artifact one more time**
+- [x] **Step 5: Verify notebook and artifact one more time**
 
 Confirm `models/youtube_views_model.joblib` loads, the test metrics in the bundle are
 the README metrics, and `data/batch_example.csv` scores end-to-end.
 
-- [ ] **Step 6: Commit and push**
+- [x] **Step 6: Commit and push**
 
 ```powershell
 git add README.md pyproject.toml

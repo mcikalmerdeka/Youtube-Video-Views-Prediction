@@ -79,12 +79,11 @@ pip install -r requirements.txt
 ### Rebuild the Notebook and Artifact
 
 ```bash
-uv run jupyter nbconvert --to notebook --execute --inplace notebook.ipynb \
-  --ExecutePreprocessor.timeout=3600
+uv run jupyter nbconvert --to notebook --execute --inplace notebook.ipynb --ExecutePreprocessor.timeout=3600
 ```
 
 The notebook writes `models/youtube_views_model.joblib` and
-`data/batch_example.csv`. It takes about five minutes on a modern laptop; most of that
+`data/batch_example.csv`. It takes roughly 5–10 minutes on a modern laptop; most of that
 is text cleaning and model tuning.
 
 ### Run the App
@@ -231,7 +230,7 @@ than random selection.
 
 - Python 3.14+
 - pandas 3, NumPy 2
-- scikit-learn 1.10, XGBoost 3.4
+- scikit-learn 1.10, XGBoost 3.4, statsmodels 0.14+ (VIF diagnostics)
 - TextBlob, NLTK, deep-translator, langid
 - Streamlit 1.68, Altair 6
 - uv for dependency management

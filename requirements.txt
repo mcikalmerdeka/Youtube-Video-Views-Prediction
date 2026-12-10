@@ -3,6 +3,7 @@ numpy
 matplotlib
 seaborn
 scipy
+statsmodels
 scikit-learn
 xgboost
 category-encoders

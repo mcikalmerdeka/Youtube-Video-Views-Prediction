@@ -20,6 +20,7 @@ dependencies = [
     "scikit-learn>=1.10.0",
     "scipy>=1.18.1",
     "seaborn>=0.13.2",
+    "statsmodels>=0.14.6",
     "streamlit>=1.68.0",
     "tenacity>=9.2.1",
     "textblob>=0.20.1",
