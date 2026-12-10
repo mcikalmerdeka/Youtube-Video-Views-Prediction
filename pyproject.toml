@@ -1,7 +1,7 @@
 [project]
 name = "youtube-video-views-prediction"
 version = "0.1.0"
-description = "Add your description here"
+description = "Predict YouTube video views before upload with a shared notebook and Streamlit pipeline"
 readme = "README.md"
 requires-python = ">=3.14.3"
 dependencies = [

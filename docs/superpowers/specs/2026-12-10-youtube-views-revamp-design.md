@@ -153,8 +153,9 @@ Baselines on log target: LinearRegression, Ridge, KNN, DecisionTree, RandomFores
 GradientBoosting, XGBoost. Tune RandomForest and XGBoost with
 `tune_single_model(..., scoring="neg_mean_absolute_error", search_method="random",
 n_iter=20, n_splits=3, n_repeats=1)`. Select the tuned model with the best validation
-MAPE. Expected honest performance: MAPE around 0.9–1.1, R² raw around 0.30, R² log
-around 0.55; the notebook and README will quote the actual numbers.
+MAPE. Expected honest performance: validation MAPE around 0.95, test MAPE around 1.10;
+R² on raw views is low (around 0.20 on test) while R² on log views is around 0.48. The
+notebook and README quote the actual numbers.
 
 ### 5.3 Interpretability
 

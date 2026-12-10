@@ -45,6 +45,36 @@ def test_predict_form_submits() -> None:
     assert result["predicted_views"] <= result["upper_views"]
 
 
+def test_channel_preset_fills_history() -> None:
+    app = _app()
+    selector = app.selectbox(key="predict_channel_preset")
+    preset = next(
+        option for option in selector.options if option != "Custom channel"
+    )
+
+    selector.set_value(preset)
+    app.run()
+
+    assert not app.exception
+    assert app.session_state["predict_channel_count"] > 0
+
+
+def test_example_button_fills_form() -> None:
+    app = _app()
+    button = next(
+        item for item in app.button if item.label == "Load high-view example"
+    )
+
+    button.click()
+    app.run()
+
+    assert not app.exception
+    assert (
+        app.session_state["predict_title"]
+        == "The making of a viral documentary"
+    )
+
+
 def test_batch_example_scores() -> None:
     app = _app()
     app.segmented_control(key="batch_source").set_value("Example data")
