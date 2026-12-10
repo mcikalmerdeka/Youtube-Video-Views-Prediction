@@ -111,7 +111,6 @@ def add_text_features(
     result["len_title"] = raw_text["title"].str.len()
     result["desc_len"] = raw_text["description"].str.len()
     result["No_tags"] = _count_tags(raw_text["tags"])
-    result["has_tags"] = (result["No_tags"] > 0).astype(int)
 
     for column in TEXT_COLUMNS:
         result[f"{column}_sentiment"] = result[column].map(

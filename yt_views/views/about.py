@@ -126,6 +126,15 @@ def render_about_tab(model: ViewsModel) -> None:
     st.subheader("Categories")
     st.markdown(" ".join(f":gray-badge[{name}]" for name in CATEGORY_NAMES))
 
+    st.subheader("Final feature set")
+    st.markdown(
+        "- **10 numeric inputs:** channel average/median/count, title length, "
+        "description length, tag count, three sentiment scores, publish hour.\n"
+        "- **10 one-hot category columns** (11 categories, first dropped).\n"
+        "- **Stack:** Python, pandas, scikit-learn, XGBoost, TextBlob/NLTK, "
+        "Altair, Streamlit, and a shared `yt_views` feature contract."
+    )
+
     test_mape = model.metrics["test"]["mape"]
     test_median_ae = model.metrics["test"]["median_ae"]
     st.subheader("Limitations")

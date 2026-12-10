@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import numpy as np
 import pandas as pd
 
@@ -84,21 +82,4 @@ def importance_table(
     return feature_labels(table).head(top_n).reset_index(drop=True)
 
 
-def percentile_rank(reference: pd.Series, value: float) -> float:
-    """Share of reference values at or below a value."""
-    clean = pd.to_numeric(reference, errors="coerce").dropna()
-    if clean.empty:
-        return 0.0
-    return float((clean <= value).mean())
 
-
-def metric_snapshot(metrics: dict[str, Any]) -> dict[str, float]:
-    """Pull the headline metrics the UI shows."""
-    return {
-        "mae": float(metrics.get("mae", 0.0)),
-        "mape": float(metrics.get("mape", 0.0)),
-        "r2": float(metrics.get("r2", 0.0)),
-        "r2_log": float(metrics.get("r2_log", 0.0)),
-        "median_ae": float(metrics.get("median_ae", 0.0)),
-        "within_50pct": float(metrics.get("within_50pct", 0.0)),
-    }

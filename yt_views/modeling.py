@@ -10,7 +10,6 @@ from sklearn.base import BaseEstimator, RegressorMixin, clone
 from sklearn.metrics import (
     mean_absolute_error,
     mean_absolute_percentage_error,
-    mean_squared_error,
     median_absolute_error,
     r2_score,
     root_mean_squared_error,
@@ -80,18 +79,6 @@ def evaluate_predictions(
     }
 
 
-def summarize_eval_metrics(metrics: dict[str, Any]) -> dict[str, float]:
-    """Flatten the single-run test metrics returned by ``eval_regression``."""
-    summary = {
-        name: float(metrics[name]["test"])
-        for name in ("mae", "rmse", "mape", "r2")
-        if name in metrics
-    }
-    if "mse" in metrics:
-        summary["mse"] = float(metrics["mse"]["test"])
-    return summary
-
-
 def tier_from_views(
     views: Any, low_max: float, high_min: float
 ) -> Any:
@@ -120,8 +107,3 @@ def log_residual_quantiles(
         "q10": float(np.quantile(residuals, 0.10)),
         "q90": float(np.quantile(residuals, 0.90)),
     }
-
-
-def mse(y_true: Any, y_pred: Any) -> float:
-    """Small helper for custom metric dictionaries."""
-    return float(mean_squared_error(y_true, y_pred))

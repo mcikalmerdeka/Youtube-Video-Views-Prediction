@@ -102,11 +102,49 @@ class ViewsModel:
     def training_summary(self) -> dict[str, Any]:
         return self.bundle["training_summary"]
 
+    def _channel_defaults(self) -> dict[str, float]:
+        """Raw-scale channel medians used to fill first-video history."""
+        reference = self.bundle["training_reference"]
+        defaults = {}
+        for feature in ("channel_avg_views", "channel_median_views"):
+            try:
+                defaults[feature] = float(reference.loc[feature, "p50"])
+            except (KeyError, TypeError):
+                defaults[feature] = 0.0
+        return defaults
+
+    def _impute_channel_history(self, raw: pd.DataFrame) -> pd.DataFrame:
+        """Apply the notebook's first-video fallback before scoring.
+
+        Training fills a first video's channel average/median with the training
+        medians. Serving must do the same; filling with zero instead silently
+        removes the model's strongest signal.
+        """
+        data = raw.copy()
+        if "channel_video_count" not in data.columns:
+            raise ValueError("Input needs channel_video_count.")
+
+        counts = pd.to_numeric(
+            data["channel_video_count"], errors="coerce"
+        ).fillna(0)
+        is_new = counts <= 0
+        for feature, default in self._channel_defaults().items():
+            values = (
+                pd.to_numeric(data[feature], errors="coerce")
+                if feature in data.columns
+                else pd.Series(np.nan, index=data.index)
+            )
+            data[feature] = values.mask(
+                is_new | values.isna() | (values <= 0), default
+            )
+        data["channel_video_count"] = counts
+        return data
+
     def prepare(self, raw: pd.DataFrame) -> pd.DataFrame:
         """Turn raw rows into the exact matrix the model expects."""
         if raw is None or len(raw) == 0:
             raise ValueError("No rows to score.")
-        frame = raw_to_inference_frame(raw)
+        frame = raw_to_inference_frame(self._impute_channel_history(raw))
         return transform_feature_pipeline(
             frame,
             self.bundle["encoders"],
@@ -148,11 +186,12 @@ class ViewsModel:
 
     def predict_one(self, raw: pd.DataFrame) -> dict[str, Any]:
         """Score one row and return a session-state-friendly result dict."""
-        matrix = self.prepare(raw)
+        prepared = self._impute_channel_history(raw)
+        matrix = self.prepare(prepared)
         predicted, lower, upper = self._score_matrix(matrix)
         tiers = self.bundle["view_tiers"]
         value = float(predicted[0])
-        inputs = raw.iloc[0].to_dict()
+        inputs = prepared.iloc[0].to_dict()
 
         return {
             "predicted_views": value,

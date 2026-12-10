@@ -135,7 +135,8 @@ through `AppTest`.
 2. Remove 4,229 exact duplicates → 32,562 rows.
 3. Translate mixed Indian-language text to English once with
    `utils.run_translation_pipeline` (saved as `data/youtube_data_translated.csv`).
-4. Clean the text with NLTK and TextBlob.
+4. Clean the text with NLTK and TextBlob. The persisted text file has 32,562 rows;
+   cleaning does not create new full-row duplicates.
 5. Collapse repeated trending snapshots to **one row per video**, keeping the latest
    (highest-view) snapshot → 16,490 videos.
 6. Group low-volume categories (`Autos & Vehicles`, `Gaming`, `Nonprofits & Activism`,
@@ -150,9 +151,11 @@ For each video, channel features use **only earlier videos from the same channel
 - `channel_median_views` — expanding median of earlier views.
 
 First videos have no history; they keep a count of 0 and fall back to the training
-median. The old project's `channel_avg_views`, `channel_median_views`, and
-`channel_video_count` were full-dataset group aggregates that included the target row
-and future videos. That leakage is removed.
+median. The app applies the same fallback when a batch row has blank or zero channel
+stats, so a new channel is not silently scored as having zero audience. The old
+project's `channel_avg_views`, `channel_median_views`, and `channel_video_count` were
+full-dataset group aggregates that included the target row and future videos. That
+leakage is removed.
 
 ### 3. Channel-group split
 
@@ -229,6 +232,10 @@ than random selection.
   recommendation systems have changed; retrain on recent data before operational use.
 - The target is views at the latest trending snapshot, not lifetime views. Videos that
   never trend are outside the training distribution.
+- Channel history uses each earlier video's final (highest) snapshot. For a historical
+  target, that snapshot can postdate the target's trending date. For genuinely new
+  uploads — the tool's use case — it is information the creator already has. A stricter
+  backtest would recompute history as of each target's trending date.
 - MAPE is above 1.0; the median error (116K views) and top-20% ranking lift are more
   useful than a single average-error headline.
 - Correlation is not causation. Feature importance describes what the model uses, not

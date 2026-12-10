@@ -144,8 +144,9 @@ def _dataset_section(model: ViewsModel) -> None:
             channel_history_chart(model.channel_profiles), width="stretch"
         )
         st.caption(
-            "The training data contains 1,390 channels with very different "
-            "audience sizes. Channel history is the model's strongest input."
+            f"The full dataset contains {model.training_summary['channels']:,} "
+            "channels with very different audience sizes. Channel history is "
+            "the model's strongest input."
         )
 
 

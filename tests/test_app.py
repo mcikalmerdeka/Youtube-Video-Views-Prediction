@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
+import pytest
 from streamlit.testing.v1 import AppTest
 
 APP_PATH = Path(__file__).resolve().parents[1] / "streamlit_app.py"
+
+
+@pytest.fixture(autouse=True)
+def _use_sample_artifact(sample_artifact_path: Path):
+    previous = os.environ.get("YT_VIEWS_MODEL_PATH")
+    os.environ["YT_VIEWS_MODEL_PATH"] = str(sample_artifact_path)
+    yield
+    if previous is None:
+        os.environ.pop("YT_VIEWS_MODEL_PATH", None)
+    else:
+        os.environ["YT_VIEWS_MODEL_PATH"] = previous
 
 
 def _app() -> AppTest:
@@ -49,7 +62,9 @@ def test_channel_preset_fills_history() -> None:
     app = _app()
     selector = app.selectbox(key="predict_channel_preset")
     preset = next(
-        option for option in selector.options if option != "Custom channel"
+        option
+        for option in selector.options
+        if option not in {"Custom channel", "Channel 0"}
     )
 
     selector.set_value(preset)
@@ -83,3 +98,6 @@ def test_batch_example_scores() -> None:
 
     assert not app.exception
     assert app.session_state["batch_result_count"] > 0
+    assert any(
+        "predicted_views" in frame.value.columns for frame in app.dataframe
+    )

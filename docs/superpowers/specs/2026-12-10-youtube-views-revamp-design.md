@@ -73,7 +73,8 @@ These findings justify a clean rebuild rather than incremental edits.
 1. Start from `data/youtube_data_translated.csv` (36,791 rows).
 2. Drop exact duplicates → ~32,562 rows.
 3. Clean `title`, `description`, `tags` with `utils.TextPreprocessor` using the saved
-   options; keep `*_original` columns → ~32,255 rows after a second exact dedupe.
+   options; keep `*_original` columns. The cleaned file keeps 32,562 rows because
+   normalization does not create new full-row duplicates.
 4. Deduplicate to one row per video using
    `(title_original, channel_title, publish_time_fixed)`, keeping the row with the
    highest `views` (the latest trending snapshot) → 16,490 rows, 1,390 channels.

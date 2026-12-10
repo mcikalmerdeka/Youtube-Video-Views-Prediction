@@ -74,7 +74,40 @@ def test_new_channel_is_flagged(sample_artifact_path):
 
     result = model.predict_one(raw)
 
-    assert result["is_new_channel"] is True or result["is_new_channel"]
+    assert result["is_new_channel"]
+
+
+def test_new_channel_uses_training_medians(sample_artifact_path):
+    model = ViewsModel.load(sample_artifact_path)
+    reference = model.training_reference
+    default_avg = float(reference.loc["channel_avg_views", "p50"])
+    default_median = float(reference.loc["channel_median_views", "p50"])
+
+    zero_stats = _valid_raw_row()
+    zero_stats["channel_video_count"] = 0
+    zero_stats["channel_avg_views"] = 0.0
+    zero_stats["channel_median_views"] = 0.0
+
+    median_stats = zero_stats.copy()
+    median_stats["channel_avg_views"] = default_avg
+    median_stats["channel_median_views"] = default_median
+
+    zero_prediction = model.predict_one(zero_stats)["predicted_views"]
+    median_prediction = model.predict_one(median_stats)["predicted_views"]
+
+    assert np.isclose(zero_prediction, median_prediction, rtol=1e-9)
+
+
+def test_batch_missing_channel_stats_are_imputed(sample_artifact_path):
+    model = ViewsModel.load(sample_artifact_path)
+    raw = pd.concat([_valid_raw_row(), _valid_raw_row()], ignore_index=True)
+    raw.loc[1, ["channel_avg_views", "channel_median_views"]] = np.nan
+    raw.loc[1, "channel_video_count"] = 0
+
+    out = model.predict_frame(raw)
+
+    assert out["predicted_views"].notna().all()
+    assert out["is_new_channel"].tolist() == [False, True]
 
 
 def test_explanation_is_finite(sample_artifact_path):
