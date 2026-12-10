@@ -1,22 +1,8 @@
----
-title: YouTube Video Views Prediction
-emoji: 📹
-colorFrom: red
-colorTo: purple
-sdk: gradio
-sdk_version: "6.9.0"
-python_version: "3.12"
-app_file: app.py
-pinned: false
----
-
 # YouTube Video Views Prediction
 
 ![Project Header](./assets/Project%20Header.jpg)
 
 A machine learning solution to predict YouTube video view counts before upload, enabling content creators and marketers to optimize their content strategies and maximize audience engagement.
-
-Try the app here: [Hugging Face Spaces](https://huggingface.co/spaces/mcikalmerdeka/youtube-views-prediction)
 
 ## Project Overview
 

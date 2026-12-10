@@ -14,6 +14,9 @@ __pycache__/
 # uv
 .venv/
 
+# Streamlit
+.streamlit/secrets.toml
+
 # Distribution / packaging
 build/
 develop-eggs/
@@ -54,7 +57,11 @@ dmypy.json
 
 # Reference
 reference/
-hf_deploy_reference/
 
 # Other
-notebook_fix_clean.ipynb
+other/
+
+# AXIOM
+.agents/
+.env.AXIOM
+opencode.json
