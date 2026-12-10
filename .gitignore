@@ -57,6 +57,11 @@ dmypy.json
 
 # Reference
 reference/
+reference_revamp/
+reference_revamp_v2/
+
+# Superpowers plan workspace
+.superpowers/
 
 # Other
 other/

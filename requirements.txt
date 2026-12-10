@@ -9,11 +9,13 @@ category-encoders
 joblib
 ipykernel
 openpyxl
-deep-translator 
+deep-translator
 tenacity
 tqdm
 langid
 textblob
+nltk
 contractions
 streamlit
+altair
 wordcloud
