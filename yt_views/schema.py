@@ -7,15 +7,13 @@ dependencies so the notebook, the pipeline, and the app can import it freely.
 
 from __future__ import annotations
 
-from typing import Dict, List
-
 TARGET_COLUMN = "views"
 PUBLISH_DATETIME_COLUMN = "publish_time_fixed"
 CHANNEL_COLUMN = "channel_title"
 
 # Raw category ids -> display names. Low-volume categories are folded into
 # "Other" so one-hot columns always have enough rows to learn from.
-CATEGORY_ID_TO_NAME: Dict[int, str] = {
+CATEGORY_ID_TO_NAME: dict[int, str] = {
     1: "Film & Animation",
     2: "Other",
     10: "Music",
@@ -35,7 +33,7 @@ CATEGORY_ID_TO_NAME: Dict[int, str] = {
     43: "Other",
 }
 
-CATEGORY_NAMES: List[str] = [
+CATEGORY_NAMES: list[str] = [
     "Comedy",
     "Education",
     "Entertainment",

@@ -2,4 +2,4 @@
 
 from __future__ import annotations
 
-__all__ = ["config", "schema", "features"]
+__all__ = ["config", "features", "schema"]

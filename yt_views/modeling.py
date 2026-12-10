@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -30,7 +30,7 @@ class LogTargetRegressor(BaseEstimator, RegressorMixin):
     def __init__(self, estimator: Any = None) -> None:
         self.estimator = estimator
 
-    def fit(self, X: Any, y: Any) -> "LogTargetRegressor":
+    def fit(self, X: Any, y: Any) -> LogTargetRegressor:
         if self.estimator is None:
             raise ValueError("LogTargetRegressor needs an estimator.")
         self.estimator_ = clone(self.estimator)
@@ -45,12 +45,22 @@ class LogTargetRegressor(BaseEstimator, RegressorMixin):
 
     @property
     def feature_importances_(self) -> np.ndarray:
-        return self.estimator_.feature_importances_
+        estimator = self.estimator_
+        if hasattr(estimator, "feature_importances_"):
+            return np.asarray(estimator.feature_importances_)
+        named_steps = getattr(estimator, "named_steps", None)
+        if named_steps:
+            final_step = list(named_steps.values())[-1]
+            if hasattr(final_step, "feature_importances_"):
+                return np.asarray(final_step.feature_importances_)
+        raise AttributeError(
+            "The wrapped estimator does not expose feature importances."
+        )
 
 
 def evaluate_predictions(
     y_true: Any, y_pred: Any
-) -> Dict[str, float]:
+) -> dict[str, float]:
     """Compute raw-scale and log-scale regression metrics."""
     actual = np.asarray(y_true, dtype=float)
     predicted = np.clip(np.asarray(y_pred, dtype=float), 0.0, None)
@@ -70,7 +80,7 @@ def evaluate_predictions(
     }
 
 
-def summarize_eval_metrics(metrics: Dict[str, Any]) -> Dict[str, float]:
+def summarize_eval_metrics(metrics: dict[str, Any]) -> dict[str, float]:
     """Flatten the single-run test metrics returned by ``eval_regression``."""
     summary = {
         name: float(metrics[name]["test"])
@@ -103,7 +113,7 @@ def tier_from_views(
 
 def log_residual_quantiles(
     actual: Any, predicted_log: np.ndarray
-) -> Dict[str, float]:
+) -> dict[str, float]:
     """Empirical 10th/90th percentiles of log residuals."""
     residuals = np.log1p(np.asarray(actual, dtype=float)) - predicted_log
     return {

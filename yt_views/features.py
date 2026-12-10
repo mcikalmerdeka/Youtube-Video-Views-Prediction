@@ -7,8 +7,8 @@ two.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from functools import lru_cache
-from typing import Iterable, Tuple
 
 import numpy as np
 import pandas as pd
@@ -233,12 +233,13 @@ def raw_to_inference_frame(data: pd.DataFrame) -> pd.DataFrame:
 
 def fit_feature_pipeline(
     train: pd.DataFrame,
-) -> Tuple[dict, dict, list[str]]:
+) -> tuple[dict, dict, list[str]]:
     """Fit the one-hot encoder and scalers on the training split."""
     _require_columns(train, NUMERIC_FEATURES + ["category_name"])
 
+    model_frame = train[NUMERIC_FEATURES + ["category_name"]].copy()
     encoded, encoders = feature_encoding(
-        train.copy(),
+        model_frame,
         nominal_columns=["category_name"],
         drop_first=True,
         handle_unknown="ignore",
@@ -256,8 +257,9 @@ def transform_feature_pipeline(
     """Encode and scale a feature frame using fitted training artifacts."""
     _require_columns(data, NUMERIC_FEATURES + ["category_name"])
 
+    model_frame = data[NUMERIC_FEATURES + ["category_name"]].copy()
     encoded, _ = feature_encoding(
-        data.copy(),
+        model_frame,
         nominal_columns=["category_name"],
         drop_first=True,
         handle_unknown="ignore",

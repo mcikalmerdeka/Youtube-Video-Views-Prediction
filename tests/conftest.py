@@ -20,7 +20,6 @@ from yt_views.modeling import LogTargetRegressor
 from yt_views.schema import (
     CATEGORY_NAMES,
     NUMERIC_FEATURES,
-    SCALING_CONFIG,
 )
 
 

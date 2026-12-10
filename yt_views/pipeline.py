@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
 
 import joblib
 import numpy as np
@@ -41,7 +41,7 @@ REQUIRED_BUNDLE_KEYS = {
 class ViewsModel:
     """Thin wrapper around the persisted bundle."""
 
-    bundle: Dict[str, Any]
+    bundle: dict[str, Any]
 
     def __post_init__(self) -> None:
         missing = sorted(REQUIRED_BUNDLE_KEYS - set(self.bundle))
@@ -51,15 +51,16 @@ class ViewsModel:
             )
 
     @classmethod
-    def load(cls, path: str | Path) -> "ViewsModel":
+    def load(cls, path: str | Path) -> ViewsModel:
         return cls(joblib.load(Path(path)))
 
     @classmethod
-    def from_bundle(cls, bundle: Dict[str, Any]) -> "ViewsModel":
+    def from_bundle(cls, bundle: dict[str, Any]) -> ViewsModel:
         return cls(bundle)
 
-    def save(self, path: str | Path) -> None:
-        joblib.dump(self.bundle, Path(path))
+    def save(self, path: str | Path, compress: int = 3) -> None:
+        """Persist the bundle; compression keeps the tree ensemble deployable."""
+        joblib.dump(self.bundle, Path(path), compress=compress)
 
     @property
     def model(self) -> Any:
@@ -74,7 +75,7 @@ class ViewsModel:
         return list(self.bundle["feature_columns"])
 
     @property
-    def metrics(self) -> Dict[str, Any]:
+    def metrics(self) -> dict[str, Any]:
         return self.bundle["metrics"]
 
     @property
@@ -98,7 +99,7 @@ class ViewsModel:
         return self.bundle["category_counts"]
 
     @property
-    def training_summary(self) -> Dict[str, Any]:
+    def training_summary(self) -> dict[str, Any]:
         return self.bundle["training_summary"]
 
     def prepare(self, raw: pd.DataFrame) -> pd.DataFrame:
@@ -145,7 +146,7 @@ class ViewsModel:
         )
         return result
 
-    def predict_one(self, raw: pd.DataFrame) -> Dict[str, Any]:
+    def predict_one(self, raw: pd.DataFrame) -> dict[str, Any]:
         """Score one row and return a session-state-friendly result dict."""
         matrix = self.prepare(raw)
         predicted, lower, upper = self._score_matrix(matrix)

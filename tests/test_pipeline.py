@@ -56,6 +56,17 @@ def test_batch_prediction_returns_one_row_per_input(sample_artifact_path):
     } <= set(out.columns)
 
 
+def test_bundle_save_round_trip(sample_artifact_path, tmp_path):
+    model = ViewsModel.load(sample_artifact_path)
+    target = tmp_path / "bundle.joblib"
+
+    model.save(target)
+    loaded = ViewsModel.load(target)
+
+    assert loaded.feature_columns == model.feature_columns
+    assert loaded.model_name == model.model_name
+
+
 def test_new_channel_is_flagged(sample_artifact_path):
     model = ViewsModel.load(sample_artifact_path)
     raw = _valid_raw_row()
@@ -75,6 +86,21 @@ def test_explanation_is_finite(sample_artifact_path):
     assert len(out) == 5
     assert np.isfinite(out["delta_log"]).all()
     assert set(out["direction"]) <= {"Raises prediction", "Lowers prediction"}
+
+
+def test_log_target_regressor_reads_pipeline_importance():
+    from sklearn.ensemble import RandomForestRegressor
+    from sklearn.pipeline import Pipeline
+
+    X = pd.DataFrame({"x": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]})
+    y = np.array([10.0, 20.0, 30.0, 40.0, 50.0, 60.0])
+    pipeline = Pipeline(
+        [("rf", RandomForestRegressor(n_estimators=5, random_state=42))]
+    )
+
+    model = LogTargetRegressor(pipeline).fit(X, y)
+
+    assert len(model.feature_importances_) == 1
 
 
 def test_tier_from_views_uses_thresholds():

@@ -10,7 +10,6 @@ from yt_views.features import (
     add_category_name,
     add_channel_history,
     add_datetime_features,
-    add_text_features,
     assign_channel_splits,
     clean_text_columns,
     fit_feature_pipeline,
