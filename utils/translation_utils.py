@@ -1,4 +1,4 @@
-"""NLP utilities for language detection and translation of Indian languages."""
+"""NLP utilities for language detection and translation of text data."""
 
 import os
 import re
@@ -6,17 +6,52 @@ import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union, Set
 
 import pandas as pd
-from deep_translator import GoogleTranslator
-from langid.langid import LanguageIdentifier, model
-from tenacity import (
-    retry,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
+
+# Optional translation dependencies
+try:
+    from deep_translator import GoogleTranslator
+    DEEP_TRANSLATOR_AVAILABLE = True
+except ImportError:
+    DEEP_TRANSLATOR_AVAILABLE = False
+    GoogleTranslator = None
+
+try:
+    from langid.langid import LanguageIdentifier, model
+    LANGID_AVAILABLE = True
+except ImportError:
+    LANGID_AVAILABLE = False
+    LanguageIdentifier = None
+    model = None
+
+try:
+    from tenacity import (
+        retry,
+        retry_if_exception_type,
+        stop_after_attempt,
+        wait_exponential,
+    )
+    TENACITY_AVAILABLE = True
+except ImportError:
+    TENACITY_AVAILABLE = False
+
+    # No-op fallback decorators if tenacity is not installed
+    def retry(*args, **kwargs):
+        def decorator(func):
+            return func
+        return decorator
+
+    def retry_if_exception_type(exc):
+        return None
+
+    def stop_after_attempt(n):
+        return None
+
+    def wait_exponential(*args, **kwargs):
+        return None
+
 from tqdm import tqdm
 
 # ── Default export directory ───────────────────────────────────────────────────
@@ -24,16 +59,15 @@ DEFAULT_DATA_DIR = Path("data")
 
 # ── Constants ──────────────────────────────────────────────────────────────────
 
-INDIAN_LANG_CODES = frozenset(
-    ['hi', 'ml', 'ta', 'te', 'kn', 'bn', 'gu', 'pa', 'or', 'as', 'mr']
-)
-
-# Unicode ranges for Indian scripts — used as a fast pre-filter before ML detection
-_INDIAN_SCRIPT_RE = re.compile(r'[\u0900-\u0DFF]')  # All major Indian Unicode blocks
+# Default language codes to support in detection (empty = all languages)
+# Common language codes: 'en' (English), 'es' (Spanish), 'fr' (French), 
+# 'de' (German), 'it' (Italian), 'pt' (Portuguese), 'zh' (Chinese), 
+# 'ja' (Japanese), 'ko' (Korean), 'ar' (Arabic), 'hi' (Hindi), etc.
+DEFAULT_TARGET_LANGS: Set[str] = set()
 
 # Fast English detection - if text matches this, skip expensive ML detection
 # Matches: ASCII letters, numbers, common punctuation, spaces only
-_ENGLISH_ONLY_RE = re.compile(r'^[\x00-\x7F]+$')
+_ENGLISH_ONLY_RE = re.compile(r"^[\x00-\x7F]+$")
 
 # Common English words - if text contains mostly these, likely English
 _COMMON_ENGLISH_WORDS = frozenset([
@@ -49,20 +83,119 @@ _COMMON_ENGLISH_WORDS = frozenset([
     'first', 'well', 'way', 'even', 'new', 'want', 'because', 'any', 'these',
     'give', 'day', 'most', 'us', 'is', 'was', 'are', 'were', 'been', 'has',
     'had', 'did', 'does', 'doing', 'done', 'video', 'watch', 'subscribe',
-    'channel', 'youtube', 'music', 'song', 'official', 'ft', 'feat', 'live'
+    'channel', 'music', 'song', 'official', 'movie', 'film', 'trailer'
 ])
 
-# ── Build a constrained langid identifier ─────────────────────────────────────
-_identifier = LanguageIdentifier.from_modelstring(model, norm_probs=True)
-_identifier.set_languages(list(INDIAN_LANG_CODES) + ['en'])
+# Lazy-loaded langid identifiers. The constrained one is reused for explicit
+# target sets; the all-language one is kept separate so a previous constrained
+# call cannot leak into a later "detect all non-English" call.
+_identifier: Optional[LanguageIdentifier] = None
+_identifier_all: Optional[LanguageIdentifier] = None
+
+
+def _require_detection_deps() -> None:
+    """Raise a clear ImportError if language-detection dependencies are missing."""
+    if not LANGID_AVAILABLE:
+        raise ImportError(
+            "Language detection requires the optional 'langid' package. "
+            "Install with: uv sync --extra translate "
+            "(or pip install data-science-utils[translate])"
+        )
+
+
+def _require_translation_deps() -> None:
+    """Raise a clear ImportError if translation dependencies are missing.
+
+    ``tenacity`` is optional: the module ships no-op fallback decorators.
+    """
+    if not DEEP_TRANSLATOR_AVAILABLE:
+        raise ImportError(
+            "Translation requires the optional 'deep-translator' package. "
+            "Install with: uv sync --extra translate "
+            "(or pip install data-science-utils[translate])"
+        )
+
+
+def _get_identifier(
+    target_langs: Optional[Set[str]] = None,
+) -> LanguageIdentifier:
+    """Return a langid identifier, optionally constrained to target languages."""
+    global _identifier, _identifier_all
+    _require_detection_deps()
+
+    if target_langs:
+        if _identifier is None:
+            _identifier = LanguageIdentifier.from_modelstring(model, norm_probs=True)
+        _identifier.set_languages(list(target_langs) + ['en'])
+        return _identifier
+
+    if _identifier_all is None:
+        _identifier_all = LanguageIdentifier.from_modelstring(model, norm_probs=True)
+    return _identifier_all
+
+
+def _get_script_pattern(languages: Optional[Set[str]] = None) -> re.Pattern:
+    """
+    Get regex pattern for script detection based on target languages.
+    
+    Parameters
+    ----------
+    languages : Set[str], optional
+        Set of target language codes. If None or empty, returns empty pattern.
+    
+    Returns
+    -------
+    re.Pattern
+        Regex pattern matching scripts of target languages
+    """
+    if not languages:
+        return re.compile(r'(?!.*)')  # Pattern that never matches
+    
+    # Map common language codes to their Unicode ranges
+    script_ranges = {
+        # Indian scripts
+        'hi': r'\u0900-\u097F',  # Devanagari
+        'ml': r'\u0D00-\u0D7F',  # Malayalam
+        'ta': r'\u0B80-\u0BFF',  # Tamil
+        'te': r'\u0C00-\u0C7F',  # Telugu
+        'kn': r'\u0C80-\u0CFF',  # Kannada
+        'bn': r'\u0980-\u09FF',  # Bengali
+        'gu': r'\u0A80-\u0AFF',  # Gujarati
+        'pa': r'\u0A00-\u0A7F',  # Gurmukhi
+        'or': r'\u0B00-\u0B7F',  # Oriya
+        'as': r'\u0980-\u09FF',  # Assamese (shares Bengali script)
+        'mr': r'\u0900-\u097F',  # Marathi (Devanagari)
+        # East Asian scripts
+        'zh': r'\u4E00-\u9FFF',  # Chinese
+        'ja': r'\u3040-\u309F\u30A0-\u30FF',  # Japanese (Hiragana + Katakana)
+        'ko': r'\uAC00-\uD7AF',  # Korean
+        # Arabic script
+        'ar': r'\u0600-\u06FF',  # Arabic
+        'fa': r'\u0600-\u06FF',  # Persian
+        'ur': r'\u0600-\u06FF',  # Urdu
+        # Cyrillic script
+        'ru': r'\u0400-\u04FF',  # Russian
+        'uk': r'\u0400-\u04FF',  # Ukrainian
+        # Greek script
+        'el': r'\u0370-\u03FF',  # Greek
+        # Thai script
+        'th': r'\u0E00-\u0E7F',  # Thai
+        # Hebrew script
+        'he': r'\u0590-\u05FF',  # Hebrew
+    }
+    
+    ranges = []
+    for lang in languages:
+        if lang in script_ranges:
+            ranges.append(script_ranges[lang])
+    
+    if not ranges:
+        return re.compile(r'(?!.*)')
+    
+    return re.compile(f'[{ "".join(ranges) }]')
 
 
 # ── Core detection helpers ─────────────────────────────────────────────────────
-
-def _has_indian_script(text: str) -> bool:
-    """Fast Unicode-range pre-filter. No ML needed — O(n) regex scan."""
-    return bool(_INDIAN_SCRIPT_RE.search(text))
-
 
 def _is_obviously_english(text: str) -> bool:
     """
@@ -87,74 +220,110 @@ def _is_obviously_english(text: str) -> bool:
         # If >30% of words are common English words, likely English
         if english_word_count / len(words) > 0.3:
             return True
-        
-        # If text is short (< 5 words) and all ASCII, assume English
-        if len(words) < 5:
-            return True
-    
+
     return False
 
 
-def _is_indian_language(text: str, confidence_threshold: float = 0.7) -> bool:
+def _is_target_language(
+    text: str, 
+    target_langs: Set[str],
+    identifier: LanguageIdentifier,
+    confidence_threshold: float = 0.7
+) -> bool:
     """
     Multi-stage detection:
       1. Fast ASCII/English check - skip ML for obviously English text
-      2. Unicode script check - catch Indian characters instantly
-      3. Constrained langid ML model - for romanised/transliterated text
+      2. Unicode script check - catch target language characters instantly
+      3. Constrained langid ML model - for detection
     
-    Returns True if the text is likely an Indian language.
+    Parameters
+    ----------
+    text : str
+        Text to analyze
+    target_langs : Set[str]
+        Set of target language codes to detect
+    identifier : LanguageIdentifier
+        Configured langid identifier
+    confidence_threshold : float, optional
+        Minimum confidence to classify as target language, default 0.7
+    
+    Returns
+    -------
+    bool
+        True if text is in one of the target languages
     """
     if not isinstance(text, str) or not text.strip():
         return False
 
-    # Stage 0: Fast English filter - skip ML for obviously English text
-    if _is_obviously_english(text):
+    # Stage 0: Fast English filter. Only use it in "all non-English" mode;
+    # explicit target sets must go through detection even for short ASCII text.
+    if not target_langs and _is_obviously_english(text):
         return False
 
-    # Stage 1: Unicode fast path — if Indian characters are present, done
-    if _has_indian_script(text):
+    # Stage 1: Unicode fast path — if target script characters are present, done
+    script_pattern = _get_script_pattern(target_langs)
+    if script_pattern.search(text):
         return True
 
-    # Stage 2: ML detection for romanised/transliterated text
+    # Stage 2: ML detection
     try:
-        lang, confidence = _identifier.classify(text)
-        return lang in INDIAN_LANG_CODES and confidence >= confidence_threshold
+        lang, confidence = identifier.classify(text)
+        if confidence < confidence_threshold:
+            return False
+        if target_langs:
+            return lang in target_langs
+        return lang != "en"
     except Exception:
         return False
 
 
-def _detect_batch(texts: list[tuple[str, float]]) -> list[tuple[str, bool]]:
+def _detect_batch(
+    texts: list[tuple[str, Set[str], float]], 
+    identifier: LanguageIdentifier
+) -> list[tuple[str, bool]]:
     """
     Process a batch of texts for language detection.
     Used for parallel processing.
     
     Parameters
     ----------
-    texts : list[tuple[str, float]]
-        List of (text, confidence_threshold) tuples
+    texts : list[tuple[str, Set[str], float]]
+        List of (text, target_langs, confidence_threshold) tuples
+    identifier : LanguageIdentifier
+        Configured langid identifier
     
     Returns
     -------
     list[tuple[str, bool]]
-        List of (text, is_indian) results
+        List of (text, is_target_lang) results
     """
-    return [(text, _is_indian_language(text, threshold)) for text, threshold in texts]
+    return [
+        (text, _is_target_language(text, target_langs, identifier, threshold))
+        for text, target_langs, threshold in texts
+    ]
 
 
 # ── Row-level detection with deduplication ────────────────────────────────────
 
-def _row_contains_indian(row: pd.Series, columns: list[str]) -> bool:
-    """Return True if any of the specified columns contain Indian language text."""
+def _row_contains_target_language(
+    row: pd.Series, 
+    columns: list[str],
+    target_langs: Set[str],
+    identifier: LanguageIdentifier,
+    confidence_threshold: float = 0.7
+) -> bool:
+    """Return True if any of the specified columns contain target language text."""
     return any(
-        _is_indian_language(row[col])
+        _is_target_language(row[col], target_langs, identifier, confidence_threshold)
         for col in columns
         if col in row.index and pd.notnull(row[col])
     )
 
 
-def detect_indian_language_rows(
+def detect_language_rows(
     df: pd.DataFrame,
     columns: list[str],
+    target_langs: Optional[Union[list[str], Set[str], str]] = None,
     confidence_threshold: float = 0.7,
     use_parallel: bool = True,
     max_workers: Optional[int] = None,
@@ -164,7 +333,7 @@ def detect_indian_language_rows(
     filename_prefix: Optional[str] = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
-    Split a DataFrame into Indian-language rows and non-Indian-language rows.
+    Split a DataFrame into rows containing target language(s) and other rows.
     
     Optimized version with:
     - Fast English pre-filtering (skips ML for obviously English text)
@@ -178,8 +347,15 @@ def detect_indian_language_rows(
         Source DataFrame
     columns : list[str]
         Columns to inspect for language detection
+    target_langs : list[str], Set[str], or str, optional
+        Language code(s) to detect. Can be:
+        - Single language: 'hi' (Hindi)
+        - List: ['hi', 'ml', 'ta'] (Hindi, Malayalam, Tamil)
+        - Set: {'hi', 'ml'}
+        - None: detects all non-English languages
+        Default None (detect all non-English)
     confidence_threshold : float, optional
-        Minimum langid confidence to classify as Indian (0–1), default 0.7
+        Minimum langid confidence to classify as target language (0–1), default 0.7
     use_parallel : bool, optional
         Use parallel processing for detection, default True
     max_workers : int, optional
@@ -196,43 +372,74 @@ def detect_indian_language_rows(
     Returns
     -------
     tuple[pd.DataFrame, pd.DataFrame]
-        (indian_df, non_indian_df) — both preserve the original index
+        (target_lang_df, other_df) — both preserve the original index
 
     Examples
     --------
-    >>> # Fast mode - one column at a time
-    >>> indian_titles, other_titles = detect_indian_language_rows(
+    >>> # Detect Hindi text
+    >>> hindi_df, other_df = detect_language_rows(df, columns=['title'], target_langs='hi')
+    
+    >>> # Detect multiple Indian languages
+    >>> indian_langs = ['hi', 'ml', 'ta', 'te', 'kn', 'bn']
+    >>> indian_df, other_df = detect_language_rows(
     ...     df,
-    ...     columns=['title'],
+    ...     columns=['title', 'description'],
+    ...     target_langs=indian_langs,
     ...     use_parallel=True
     ... )
     
+    >>> # Detect any non-English language
+    >>> non_english_df, english_df = detect_language_rows(
+    ...     df,
+    ...     columns=['text'],
+    ...     target_langs=None  # detects all languages
+    ... )
+    
     >>> # All columns at once with export
-    >>> indian_df, non_indian_df = detect_indian_language_rows(
+    >>> target_df, other_df = detect_language_rows(
     ...     df,
     ...     columns=['title', 'tags', 'description'],
+    ...     target_langs=['es', 'fr', 'de'],  # Spanish, French, German
     ...     use_parallel=True,
     ...     max_workers=4,
     ...     export=True,
-    ...     filename_prefix="my_data"
+    ...     filename_prefix="multilingual_data"
     ... )
     
     >>> # Load exported data later
-    >>> indian_df = pd.read_csv("data/my_data_indian.csv")
-    >>> non_indian_df = pd.read_csv("data/my_data_non_indian.csv")
+    >>> target_df = pd.read_csv("data/multilingual_data_target.csv")
+    >>> other_df = pd.read_csv("data/multilingual_data_other.csv")
     """
+    # Normalize target_langs to a set
+    if target_langs is None:
+        # Detect all languages (except English)
+        target_langs = set()
+    elif isinstance(target_langs, str):
+        target_langs = {target_langs}
+    elif isinstance(target_langs, list):
+        target_langs = set(target_langs)
+    
+    target_lang_label = ', '.join(sorted(target_langs)) if target_langs else 'non-English'
+
     # Collect all unique non-null strings across all target columns
     print(f"Collecting unique texts from columns: {columns}...")
     all_texts: set[str] = set()
     for col in columns:
         if col in df.columns:
             all_texts.update(df[col].dropna().unique())
-    
+
     total_unique = len(all_texts)
     print(f"Found {total_unique:,} unique texts to check")
-    
+
+    # No texts means detection needs no optional dependencies at all.
     if total_unique == 0:
-        return df, df.iloc[0:0]
+        return df.iloc[0:0], df
+
+    # Detection needs langid only; translation dependencies are not required.
+    _require_detection_deps()
+
+    # Configure the identifier with target languages + English.
+    identifier = _get_identifier(target_langs)
 
     # Prepare data for detection
     text_list = list(all_texts)
@@ -243,7 +450,7 @@ def detect_indian_language_rows(
         
         # Split into batches
         batches = [
-            [(text, confidence_threshold) for text in text_list[i:i + detection_batch_size]]
+            [(text, target_langs, confidence_threshold) for text in text_list[i:i + detection_batch_size]]
             for i in range(0, len(text_list), detection_batch_size)
         ]
         
@@ -251,7 +458,7 @@ def detect_indian_language_rows(
         
         with ProcessPoolExecutor(max_workers=max_workers) as executor:
             # Submit all batches
-            futures = {executor.submit(_detect_batch, batch): i for i, batch in enumerate(batches)}
+            futures = {executor.submit(_detect_batch, batch, identifier): i for i, batch in enumerate(batches)}
             
             # Collect results with progress bar
             with tqdm(total=len(batches), desc="Detection batches") as pbar:
@@ -259,8 +466,8 @@ def detect_indian_language_rows(
                     batch_idx = futures[future]
                     try:
                         results = future.result()
-                        for text, is_indian in results:
-                            text_cache[text] = is_indian
+                        for text, is_target in results:
+                            text_cache[text] = is_target
                     except Exception as e:
                         print(f"Batch {batch_idx} failed: {e}")
                     pbar.update(1)
@@ -269,10 +476,10 @@ def detect_indian_language_rows(
         print("Running sequential detection...")
         text_cache: dict[str, bool] = {}
         for text in tqdm(text_list, desc="Detecting languages"):
-            text_cache[text] = _is_indian_language(text, confidence_threshold)
+            text_cache[text] = _is_target_language(text, target_langs, identifier, confidence_threshold)
 
     # Build mask using cached results
-    def _row_is_indian(row: pd.Series) -> bool:
+    def _row_is_target(row: pd.Series) -> bool:
         return any(
             text_cache.get(row[col], False)
             for col in columns
@@ -281,13 +488,13 @@ def detect_indian_language_rows(
 
     print("Classifying rows...")
     tqdm.pandas(desc="Classifying rows")
-    mask = df.apply(_row_is_indian, axis=1)
+    mask = df.apply(_row_is_target, axis=1)
 
     # Use df.index explicitly to prevent index misalignment
-    indian_df = df.loc[mask]
-    non_indian_df = df.loc[~mask]
+    target_lang_df = df.loc[mask]
+    other_df = df.loc[~mask]
     
-    print(f"Results: {len(indian_df):,} Indian-language rows, {len(non_indian_df):,} others")
+    print(f"Results: {len(target_lang_df):,} {target_lang_label} rows, {len(other_df):,} others")
     
     # Export to CSV if requested
     if export:
@@ -300,19 +507,19 @@ def detect_indian_language_rows(
         else:
             prefix = filename_prefix
         
-        indian_path = data_dir / f"{prefix}_indian.csv"
-        non_indian_path = data_dir / f"{prefix}_non_indian.csv"
+        target_path = data_dir / f"{prefix}_target.csv"
+        other_path = data_dir / f"{prefix}_other.csv"
         
         print(f"\n── Exporting to CSV ──")
-        indian_df.to_csv(indian_path, index=False)
-        non_indian_df.to_csv(non_indian_path, index=False)
-        print(f"   Indian rows saved to: {indian_path}")
-        print(f"   Non-Indian rows saved to: {non_indian_path}")
+        target_lang_df.to_csv(target_path, index=False)
+        other_df.to_csv(other_path, index=False)
+        print(f"   Target rows saved to: {target_path}")
+        print(f"   Other rows saved to: {other_path}")
         print(f"\nTo load later:")
-        print(f"   indian_df = pd.read_csv('{indian_path}')")
-        print(f"   non_indian_df = pd.read_csv('{non_indian_path}')")
+        print(f"   target_df = pd.read_csv('{target_path}')")
+        print(f"   other_df = pd.read_csv('{other_path}')")
 
-    return indian_df, non_indian_df
+    return target_lang_df, other_df
 
 
 # ── Translation helpers ────────────────────────────────────────────────────────
@@ -360,6 +567,7 @@ def translate_series(
     pd.Series
         Series with translated text
     """
+    _require_translation_deps()
     result = series.copy()
 
     # Work only with non-null values
@@ -428,18 +636,23 @@ def translate_dataframe(
 
     Examples
     --------
-    >>> columns_to_translate = ["title", "tags", "description"]
-    >>> indian_language_english_df = translate_dataframe(
-    ...     indian_language_df,
+    >>> columns_to_translate = ["title", "description"]
+    >>> translated_df = translate_dataframe(
+    ...     df,
     ...     columns=columns_to_translate,
-    ...     src="auto",   # auto-detect Indian language
-    ...     dest="en",
+    ...     src="auto",   # auto-detect source language
+    ...     dest="en",    # translate to English
     ... )
-    >>> final_df = pd.concat(
-    ...     [indian_language_english_df, non_indian_language_df],
-    ...     ignore_index=True
+    >>> 
+    >>> # Translate to Spanish instead
+    >>> spanish_df = translate_dataframe(
+    ...     df,
+    ...     columns=columns_to_translate,
+    ...     src="en",     # from English
+    ...     dest="es",    # to Spanish
     ... )
     """
+    _require_translation_deps()
     out = df if inplace else df.copy()
 
     for col in columns:
@@ -461,7 +674,7 @@ def translate_dataframe(
 def run_translation_pipeline(
     df: pd.DataFrame,
     columns: list[str],
-    src: str = "auto",
+    target_langs: Optional[Union[list[str], Set[str], str]] = None,
     dest: str = "en",
     use_parallel: bool = True,
     max_workers: Optional[int] = None,
@@ -470,7 +683,7 @@ def run_translation_pipeline(
     filename_prefix: Optional[str] = None,
 ) -> pd.DataFrame:
     """
-    Full pipeline: detect and split Indian-language rows, translate them,
+    Full pipeline: detect and split rows containing target language(s), translate them,
     then recombine into a single DataFrame.
 
     This is a thin orchestrator — each step stays independent and debuggable.
@@ -480,9 +693,14 @@ def run_translation_pipeline(
     df : pd.DataFrame
         Source DataFrame
     columns : list[str]
-        Columns to check for Indian language and translate
-    src : str, optional
-        Source language code, default 'auto' (auto-detect)
+        Columns to check for target languages and translate
+    target_langs : list[str], Set[str], or str, optional
+        Language code(s) to detect before translating. Can be:
+        - Single language: 'hi' (Hindi)
+        - List: ['hi', 'ml', 'ta'] (Hindi, Malayalam, Tamil)
+        - Set: {'hi', 'ml'}
+        - None: detects all non-English languages
+        Default None (detect all non-English)
     dest : str, optional
         Target language code, default 'en' (English)
     use_parallel : bool, optional
@@ -499,39 +717,51 @@ def run_translation_pipeline(
     Returns
     -------
     pd.DataFrame
-        Final DataFrame with all rows, Indian-language rows translated
+        Final DataFrame with all rows, target language rows translated
 
     Examples
     --------
-    >>> # Fast approach - one column at a time
-    >>> final_df = run_translation_pipeline(df, columns=['title'])
+    >>> # Detect and translate Hindi text
+    >>> final_df = run_translation_pipeline(df, columns=['title'], target_langs='hi')
     
-    >>> # All columns with parallel processing and export
+    >>> # Detect multiple languages with parallel processing and export
     >>> final_df = run_translation_pipeline(
     ...     df,
-    ...     columns=['title', 'tags', 'description'],
+    ...     columns=['title', 'description'],
+    ...     target_langs=['es', 'fr', 'de'],  # Spanish, French, German
     ...     use_parallel=True,
     ...     max_workers=4,
     ...     export=True,
-    ...     filename_prefix="my_translated_data"
+    ...     filename_prefix="multilingual_translated"
+    ... )
+    
+    >>> # Detect any non-English language
+    >>> final_df = run_translation_pipeline(
+    ...     df,
+    ...     columns=['text'],
+    ...     target_langs=None  # detect all non-English
     ... )
     
     >>> # Load final translated data later
-    >>> final_df = pd.read_csv("data/my_translated_data_translated.csv")
+    >>> final_df = pd.read_csv("data/multilingual_translated_translated.csv")
     """
+    _require_detection_deps()
     print("── Step 1: Language Detection ──")
-    indian_df, non_indian_df = detect_indian_language_rows(
+    target_lang_df, other_df = detect_language_rows(
         df, 
         columns,
+        target_langs=target_langs,
         use_parallel=use_parallel,
         max_workers=max_workers,
         export=export,
         data_dir=data_dir,
         filename_prefix=filename_prefix,
     )
+    
+    target_lang_label = ', '.join(sorted(target_langs)) if isinstance(target_langs, (list, set)) else (target_langs or 'non-English')
 
-    if len(indian_df) == 0:
-        print("No Indian-language rows found. Returning original DataFrame.")
+    if len(target_lang_df) == 0:
+        print(f"No {target_lang_label} rows found. Returning original DataFrame.")
         if export:
             data_dir.mkdir(parents=True, exist_ok=True)
             if filename_prefix is None:
@@ -545,11 +775,11 @@ def run_translation_pipeline(
         return df
 
     print(f"\n── Step 2: Translation ──")
-    translated_df = translate_dataframe(indian_df, columns=columns, src=src, dest=dest)
+    translated_df = translate_dataframe(target_lang_df, columns=columns, src="auto", dest=dest)
 
     print("\n── Step 3: Recombine ──")
     final_df = (
-        pd.concat([translated_df, non_indian_df])
+        pd.concat([translated_df, other_df])
         .sort_index()  # restore original row order
         .reset_index(drop=True)
     )
@@ -593,11 +823,11 @@ def translate_all_text(
     Translate ALL text without language detection.
     
     Use this if:
-    - You know most of your data is in Indian languages
+    - You know most of your data needs translation
     - Detection is taking too long
     - You want to translate everything as a batch
     
-    Much faster than detection + translation, but will translate English text too.
+    Much faster than detection + translation, but will translate text already in target language.
 
     Parameters
     ----------
@@ -628,14 +858,23 @@ def translate_all_text(
     >>> # Fastest option - skip detection entirely
     >>> final_df = translate_all_text(
     ...     df, 
-    ...     columns=['title', 'tags', 'description'],
+    ...     columns=['title', 'description'],
+    ...     dest='en',
     ...     export=True,
     ...     filename_prefix="all_translated"
+    ... )
+    
+    >>> # Translate to Spanish
+    >>> spanish_df = translate_all_text(
+    ...     df,
+    ...     columns=['text'],
+    ...     dest='es'
     ... )
     
     >>> # Load later
     >>> final_df = pd.read_csv("data/all_translated_translated.csv")
     """
+    _require_translation_deps()
     result = df.copy()
     
     for col in columns:
