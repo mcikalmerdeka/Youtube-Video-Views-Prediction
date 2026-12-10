@@ -76,6 +76,15 @@ uv sync
 pip install -r requirements.txt
 ```
 
+### One-Time Text Corpora
+
+The text cleaning and lemmatization steps use NLTK corpora. Download them once after
+installing dependencies:
+
+```bash
+uv run python -c "import nltk; [nltk.download(p) for p in ('stopwords', 'punkt', 'wordnet', 'omw-1.4')]"
+```
+
 ### Rebuild the Notebook and Artifact
 
 ```bash

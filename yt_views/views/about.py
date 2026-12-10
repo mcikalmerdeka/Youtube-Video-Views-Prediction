@@ -126,6 +126,8 @@ def render_about_tab(model: ViewsModel) -> None:
     st.subheader("Categories")
     st.markdown(" ".join(f":gray-badge[{name}]" for name in CATEGORY_NAMES))
 
+    test_mape = model.metrics["test"]["mape"]
+    test_median_ae = model.metrics["test"]["median_ae"]
     st.subheader("Limitations")
     st.markdown(
         "- The data covers Indian YouTube trending videos from 2017–2018. "
@@ -133,8 +135,9 @@ def render_about_tab(model: ViewsModel) -> None:
         "then; retrain before operational use.\n"
         "- Only channels present in the training data have reliable history. "
         "New channels fall back to the training median and are flagged.\n"
-        "- View counts are heavy-tailed. Test MAPE is 1.10; the median error "
-        "and top-20% ranking lift are more useful than a single average.\n"
+        f"- View counts are heavy-tailed. Test MAPE is {test_mape:.2f}; the "
+        f"median error ({test_median_ae:,.0f} views) and top-20% ranking lift "
+        "are more useful than a single average.\n"
         "- Correlation is not causation. Feature importance describes what the "
         "model uses, not what a creator should change to guarantee views.\n"
         "- The target is views at the latest trending snapshot, not lifetime "

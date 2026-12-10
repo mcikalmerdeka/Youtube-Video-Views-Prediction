@@ -11,6 +11,7 @@ from yt_views.pipeline import ViewsModel
 from yt_views.schema import CATEGORY_NAMES
 from yt_views.ui import (
     fmt_count,
+    fmt_percent,
     fmt_range,
     fmt_views,
     sensitivity_chart,
@@ -143,10 +144,11 @@ def _render_result(model: ViewsModel, result: dict) -> None:
             icon=":material/info:",
         )
 
+    within_50 = model.metrics["test"]["within_50pct"]
     st.caption(
         "The range is the 10th–90th percentile of validation errors, not a "
-        "guarantee. On the test set, 48% of predictions landed within ±50% of "
-        "the actual view count."
+        f"guarantee. On the test set, {fmt_percent(within_50)} of predictions "
+        "landed within ±50% of the actual view count."
     )
 
     reference = model.test_predictions["actual"]
@@ -174,7 +176,7 @@ def _render_result(model: ViewsModel, result: dict) -> None:
             "an additive explanation."
         )
 
-    with st.expander("Model input (20 features)"):
+    with st.expander(f"Model input ({len(model.feature_columns)} features)"):
         st.dataframe(result["model_input"], hide_index=True)
 
 
